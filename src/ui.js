@@ -229,9 +229,9 @@ function projectTab(p) {
     ul.append(h('li', { class: i === pr.active ? 'sel' : '' },
       h('button', { class: 'link', onclick: () => app.commit((x) => { x.active = i; }) }, d.name),
       h('span', { class: 'acts' },
-        h('button', { class: 'icon', title: 'Rename', onclick: () => { const n = prompt('Design name', d.name); if (n) app.commit((x) => { x.designs[i].name = n; }); } }, '✎'),
+        h('button', { class: 'icon', title: 'Rename', onclick: async () => { const r = await ask('Rename design', [{ key: 'name', label: 'Design name', value: d.name }], 'Rename'); if (r?.name) app.commit((x) => { x.designs[i].name = r.name; }); } }, '✎'),
         h('button', { class: 'icon', title: 'Duplicate', onclick: () => app.commit((x) => { const c = clone(d); c.name = d.name + ' copy'; x.designs.splice(i + 1, 0, c); x.active = i + 1; }) }, '⧉'),
-        pr.designs.length > 1 ? h('button', { class: 'icon', title: 'Delete', onclick: () => { if (confirm(`Delete "${d.name}"?`)) app.commit((x) => { x.designs.splice(i, 1); x.active = Math.max(0, Math.min(x.active, x.designs.length - 1)); }); } }, '🗑') : null)));
+        pr.designs.length > 1 ? h('button', { class: 'icon', title: 'Delete', onclick: async () => { if (await ask(`Delete "${d.name}"?`, [], 'Delete', 'Undo can bring it back.')) app.commit((x) => { x.designs.splice(i, 1); x.active = Math.max(0, Math.min(x.active, x.designs.length - 1)); }); } }, '🗑') : null)));
   });
   p.append(ul, h('div', { class: 'btnrow' },
     h('button', { onclick: () => app.commit((x) => { const c = clone(app.design); c.name = `Design ${x.designs.length + 1}`; x.designs.push(c); x.active = x.designs.length - 1; }) }, '+ Copy of current'),
@@ -245,18 +245,29 @@ function projectTab(p) {
       h('button', { onclick: () => downloadFile('house.json', JSON.stringify(pr.house, null, 2)) }, 'Download house.json'))));
 
   p.append(h('h3', {}, 'Save / load'),
-    h('p', { class: 'muted' }, 'Work saves automatically in this browser. Export to back up or move to another device.'),
+    h('p', { class: 'muted' }, 'Work saves automatically in this browser, on this device only. To move it to another device, use Copy project here and Paste project there (or export a file).'),
     h('div', { class: 'btnrow' },
       h('button', { onclick: () => downloadFile('house-designer-project.json', JSON.stringify(pr, null, 2)) }, 'Export project'),
+      h('button', { onclick: async () => { try { await navigator.clipboard.writeText(JSON.stringify(pr)); toast('Project copied — paste it into Import on another device'); } catch { toast('Copy was blocked by the browser', true); } } }, 'Copy project'),
       h('button', { onclick: async () => {
-        const f = await pickFile('.json,application/json'); if (!f) return;
-        try {
-          const data = JSON.parse(await f.text());
-          if (data.levels) { app.setHouse(data); toast('House imported'); } // a bare house.json
-          else { app.replaceProject({ ...data, myColors: data.myColors || [], lighting: { ...pr.lighting, ...(data.lighting || {}) } }); toast('Project imported'); }
-        } catch (e) { toast('Import failed: ' + e.message.split('\n')[0], true); }
-      } }, 'Import…'),
-      h('button', { class: 'danger', onclick: () => { if (confirm('Replace everything with the sample house? (Undo is available)')) app.resetToSample(); } }, 'Reset to sample')));
+        const f = await pickFile('.json,application/json'); if (f) importText(await f.text());
+      } }, 'Import file…'),
+      h('button', { onclick: async () => {
+        const r = await ask('Paste a project', [{ key: 'json', label: 'Paste what "Copy project" copied on your other device' }], 'Import');
+        if (r?.json) importText(r.json);
+      } }, 'Paste project…'),
+      h('button', { class: 'danger', onclick: async () => { if (await ask('Replace everything with the sample house?', [], 'Reset', 'Undo can bring your work back.')) app.resetToSample(); } }, 'Reset to sample')));
+}
+
+function importText(text) {
+  try {
+    const data = JSON.parse(text);
+    if (data.levels) { app.setHouse(data); toast('House imported'); } // a bare house.json
+    else if (data.house && Array.isArray(data.designs)) {
+      app.replaceProject({ ...data, myColors: data.myColors || [], lighting: { ...app.project.lighting, ...(data.lighting || {}) } });
+      toast('Project imported');
+    } else throw new Error('That isn\'t a House Designer project or house file');
+  } catch (e) { toast('Import failed: ' + e.message.split('\n')[0], true); }
 }
 
 // ---------- inspector ----------
@@ -402,13 +413,14 @@ function paintEditor(paint, onChange) {
   if (app.project.myColors.length) wrap.append(h('small', { class: 'lbl' }, 'My colors'), grid(app.project.myColors));
   wrap.append(h('small', { class: 'lbl' }, 'Palette'), grid(PAINT_PALETTE));
   wrap.append(h('div', { class: 'btnrow tight' },
-    h('button', { onclick: () => {
-      const name = prompt('Name this color (e.g. "Alabaster")', named?.name || ''); if (!name) return;
-      const code = prompt('Brand & code (optional, e.g. "SW 7008")', '') || '';
+    h('button', { onclick: async () => {
+      const r = await ask('Save to My colors', [{ key: 'name', label: 'Color name (e.g. "Alabaster")', value: named?.name || '' }, { key: 'code', label: 'Brand & code (optional, e.g. "SW 7008")', value: named?.code || '' }], 'Save');
+      if (!r?.name) return;
+      const { name, code } = r;
       app.commit((pr) => { pr.myColors = pr.myColors.filter((c) => c.name !== name); pr.myColors.unshift({ name, code, color: paint.color }); });
     } }, '★ Save to My colors'),
     h('button', { onclick: () => openPhotoDialog((c) => set({ color: c })) }, '🖼 Pick from photo'),
-    app.project.myColors.length ? h('button', { onclick: () => { const n = prompt('Remove which saved color? (name)'); if (n) app.commit((pr) => { pr.myColors = pr.myColors.filter((c) => c.name !== n); }); } }, 'Remove saved…') : null));
+    named && app.project.myColors.includes(named) ? h('button', { onclick: () => app.commit((pr) => { pr.myColors = pr.myColors.filter((c) => c.name !== named.name); }) }, `Remove "${named.name}" from My colors`) : null));
   return wrap;
 }
 
@@ -459,6 +471,28 @@ function surfaceEditor(finish, presets, onChange, opts = {}) {
 }
 
 // ---------- dialogs ----------
+/** In-page replacement for prompt()/confirm(). Resolves to {key: value} (or {} for a plain confirm), or null if cancelled. */
+function ask(title, fields, okLabel = 'OK', note = '') {
+  return new Promise((resolve) => {
+    const dlg = h('dialog', { class: 'ask' });
+    const inputs = fields.map((f) => h('input', { id: 'ask-' + f.key, value: f.value || '' }));
+    const form = h('form', { method: 'dialog' },
+      h('h2', {}, title), note ? h('p', { class: 'muted' }, note) : null,
+      ...fields.map((f, i) => h('label', { class: 'field' }, f.label, inputs[i])),
+      h('div', { class: 'btnrow' }, h('button', { class: 'primary', value: 'ok' }, okLabel), h('button', { value: 'cancel', formnovalidate: true }, 'Cancel')));
+    dlg.append(form);
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => {
+      const ok = dlg.returnValue === 'ok';
+      const out = {}; fields.forEach((f, i) => { out[f.key] = inputs[i].value.trim(); });
+      dlg.remove();
+      resolve(ok ? out : null);
+    });
+    dlg.showModal();
+    inputs[0]?.select();
+  });
+}
+
 function openPhotoDialog(onPick) {
   const dlg = $('#photo-dialog');
   const canvas = dlg.querySelector('canvas');

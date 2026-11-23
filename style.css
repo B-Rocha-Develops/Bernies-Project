@@ -185,3 +185,5 @@ dialog .row { display: flex; gap: 10px; align-items: center; }
   body.inspecting #walkpad, body.inspecting #hint { display: none; }
   .palette { grid-template-columns: repeat(10, 1fr); }
 }
+dialog.ask { max-width: min(420px, calc(100vw - 24px)); }
+dialog.ask .field input { width: 100%; }
