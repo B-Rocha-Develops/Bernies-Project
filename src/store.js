@@ -1,0 +1,73 @@
+// Project persistence (browser localStorage) + undo/redo + import/export.
+// A project = { house (as written by you), designs[], active, lighting, myColors[] }
+
+import { SAMPLE_HOUSE, SAMPLE_DESIGN_PATCH } from '../data/sample-house.js';
+import { newDesign, clone } from './design.js';
+import { DEFAULT_LIGHTING } from './lighting.js';
+import { catalogItem } from './furniture.js';
+
+const KEY = 'house-designer.project.v1';
+
+export function sampleProject() {
+  const d = newDesign('Starter scheme');
+  Object.assign(d.rooms, clone(SAMPLE_DESIGN_PATCH.rooms));
+  Object.assign(d.sides, clone(SAMPLE_DESIGN_PATCH.sides));
+  d.furniture = SAMPLE_DESIGN_PATCH.furniture.map((f) => {
+    const s = catalogItem(f.type);
+    return { name: s.name, w: s.w, d: s.d, h: s.h, elev: s.elev || 0, color: s.color, ...f };
+  });
+  const blank = newDesign('Blank (all white)');
+  return { version: 1, house: clone(SAMPLE_HOUSE), designs: [d, blank], active: 0, lighting: { ...DEFAULT_LIGHTING }, myColors: [] };
+}
+
+export function loadProject() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && p.house && Array.isArray(p.designs) && p.designs.length) {
+        p.lighting = { ...DEFAULT_LIGHTING, ...(p.lighting || {}) };
+        p.myColors = p.myColors || [];
+        p.active = Math.min(p.active || 0, p.designs.length - 1);
+        return p;
+      }
+    }
+  } catch (e) { console.warn('Could not load saved project', e); }
+  return sampleProject();
+}
+
+let saveTimer = null;
+export function saveProject(p) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { console.warn('Could not save project', e); }
+  }, 250);
+}
+
+export class History {
+  constructor(limit = 80) { this.undo = []; this.redo = []; this.limit = limit; }
+  push(snapshot) {
+    this.undo.push(snapshot);
+    if (this.undo.length > this.limit) this.undo.shift();
+    this.redo.length = 0;
+  }
+}
+
+export function downloadFile(name, data, type = 'application/json') {
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+export function pickFile(accept) {
+  return new Promise((resolve) => {
+    const i = document.createElement('input');
+    i.type = 'file'; i.accept = accept;
+    i.onchange = () => resolve(i.files[0] || null);
+    i.click();
+  });
+}

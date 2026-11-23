@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>House Designer</title>
+  <meta name="description" content="3D model of the house for testing paint, flooring, tile and furniture layouts." />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body data-mode="dollhouse">
+  <header id="topbar">
+    <button id="sidebar-toggle" class="icon" aria-label="Toggle panel">☰</button>
+    <div class="brand"><span class="logo" aria-hidden="true">⌂</span> House Designer</div>
+    <div id="topbar-controls"></div>
+  </header>
+  <aside id="sidebar" aria-label="Tools"></aside>
+  <main id="viewport">
+    <div id="labels" aria-hidden="true"></div>
+    <div id="crosshair" aria-hidden="true"></div>
+    <div id="walkpad" aria-label="Walk controls">
+      <button data-pad="fwd:1" aria-label="Forward">▲</button>
+      <button data-pad="turn:-1" aria-label="Turn left">◀</button>
+      <button data-pad="fwd:-1" aria-label="Back">▼</button>
+      <button data-pad="turn:1" aria-label="Turn right">▶</button>
+    </div>
+    <div id="hint"></div>
+    <div id="loading">Loading 3D engine…</div>
+  </main>
+  <aside id="inspector" hidden aria-label="Selection"></aside>
+
+  <dialog id="photo-dialog">
+    <h2>Pick a color from a photo</h2>
+    <input type="file" accept="image/*" />
+    <div class="photo-wrap"><canvas></canvas></div>
+    <div class="row"><span class="preview"></span><span class="info"></span></div>
+    <div class="btnrow"><button class="use primary">Use color</button><button class="cancel">Cancel</button></div>
+  </dialog>
+
+  <dialog id="house-dialog">
+    <h2>Edit house (measurements)</h2>
+    <p class="muted">Coordinates are wall centerlines in inches, or strings like <code>"12'6\""</code>. See <code>docs/HOUSE_FORMAT.md</code> in the project for every field.</p>
+    <textarea spellcheck="false"></textarea>
+    <pre class="err"></pre>
+    <div class="btnrow"><button class="apply primary">Apply</button><button class="cancel">Cancel</button></div>
+  </dialog>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
