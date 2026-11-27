@@ -171,7 +171,7 @@ function lightTab(p) {
     slider('Sun height', 'sunEl', 2, 85, 1, (v) => `${v}°`),
     slider('Sun color temp', 'sunTemp', 2500, 7500, 100, (v) => `${v}K`),
     slider('Sky light', 'sky', 0, 4, 0.05),
-    h('p', { class: 'muted small' }, 'Direction assumes the top of the plan (front of the house) faces north. Rotate the sun to match your house\'s real orientation.'),
+    h('p', { class: 'muted small' }, 'North is up in Plan view, so these directions match the real house: the bay window faces south.'),
     h('h3', {}, 'Interior bulbs'),
     h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!s.bulbs, onchange: (e) => set({ bulbs: e.target.checked, preset: 'Custom' }) }), 'Ceiling lights on'),
     slider('Bulb color temp', 'bulbTemp', 2200, 6500, 100, (v) => `${v}K`),
@@ -256,7 +256,7 @@ function projectTab(p) {
         const r = await ask('Paste a project', [{ key: 'json', label: 'Paste what "Copy project" copied on your other device' }], 'Import');
         if (r?.json) importText(r.json);
       } }, 'Paste project…'),
-      h('button', { class: 'danger', onclick: async () => { if (await ask('Replace everything with the sample house?', [], 'Reset', 'Undo can bring your work back.')) app.resetToSample(); } }, 'Reset to sample')));
+      h('button', { class: 'danger', onclick: async () => { if (await ask('Start over from the built-in house and "As listed" design?', [], 'Start over', 'Undo can bring your work back.')) app.resetToSample(); } }, 'Start over')));
 }
 
 function importText(text) {

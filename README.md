@@ -64,7 +64,7 @@ The app ships with a **placeholder** Cape Cod. To replace it:
 
 ```
 index.html, style.css      UI shell
-data/sample-house.js       placeholder house + starter design
+data/our-house.js          our house (from the scan + tape measurements) + "As listed" design
 src/units.js               feet-inches parsing/formatting
 src/house-model.js         validates/normalizes the house file
 src/house-build.js         walls (split per room/opening/tile band), trim, doors, windows, floors, ceilings → merged meshes

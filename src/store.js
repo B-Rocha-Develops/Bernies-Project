@@ -1,23 +1,23 @@
 // Project persistence (browser localStorage) + undo/redo + import/export.
 // A project = { house (as written by you), designs[], active, lighting, myColors[] }
 
-import { SAMPLE_HOUSE, SAMPLE_DESIGN_PATCH } from '../data/sample-house.js';
+import { OUR_HOUSE, OUR_DESIGN_PATCH } from '../data/our-house.js';
 import { newDesign, clone } from './design.js';
 import { DEFAULT_LIGHTING } from './lighting.js';
 import { catalogItem } from './furniture.js';
 
-const KEY = 'house-designer.project.v1';
+const KEY = 'house-designer.project.v2'; // v2: real house replaces the sample
 
 export function sampleProject() {
-  const d = newDesign('Starter scheme');
-  Object.assign(d.rooms, clone(SAMPLE_DESIGN_PATCH.rooms));
-  Object.assign(d.sides, clone(SAMPLE_DESIGN_PATCH.sides));
-  d.furniture = SAMPLE_DESIGN_PATCH.furniture.map((f) => {
+  const d = newDesign('As listed');
+  Object.assign(d.defaults, clone(OUR_DESIGN_PATCH.defaults));
+  Object.assign(d.rooms, clone(OUR_DESIGN_PATCH.rooms));
+  Object.assign(d.sides, clone(OUR_DESIGN_PATCH.sides));
+  d.furniture = OUR_DESIGN_PATCH.furniture.map((f) => {
     const s = catalogItem(f.type);
     return { name: s.name, w: s.w, d: s.d, h: s.h, elev: s.elev || 0, color: s.color, ...f };
   });
-  const blank = newDesign('Blank (all white)');
-  return { version: 1, house: clone(SAMPLE_HOUSE), designs: [d, blank], active: 0, lighting: { ...DEFAULT_LIGHTING }, myColors: [] };
+  return { version: 2, house: clone(OUR_HOUSE), designs: [d], active: 0, lighting: { ...DEFAULT_LIGHTING }, myColors: [] };
 }
 
 export function loadProject() {

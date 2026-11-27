@@ -383,8 +383,10 @@ function frame() {
   } else {
     orbit.target.set(cx, L.elevation, cz);
     const dist = span * (aspect < 1 ? 2.3 : 1.45);
-    // look from the front-left (front of the house = top of the plan)
-    persp.position.set(cx - dist * 0.45, L.elevation + dist * 0.85, cz - dist * 0.75);
+    // look from the front-left of the house (plan: north = up = -z)
+    const f = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[app.house.front] || [0, -1];
+    const side = [f[1], -f[0]];
+    persp.position.set(cx + (f[0] * 0.75 + side[0] * 0.45) * dist, L.elevation + dist * 0.85, cz + (f[1] * 0.75 + side[1] * 0.45) * dist);
     orbit.update();
   }
 }

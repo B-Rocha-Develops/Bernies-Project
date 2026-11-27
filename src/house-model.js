@@ -89,7 +89,8 @@ export function normalizeHouse(raw) {
     err.list = errors;
     throw err;
   }
-  return { name: raw.name || 'My House', levels };
+  const front = ['north', 'south', 'east', 'west'].includes(raw.front) ? raw.front : 'north';
+  return { name: raw.name || 'My House', front, levels };
 }
 
 export function polygonArea(pts) {
