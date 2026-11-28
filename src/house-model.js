@@ -206,3 +206,40 @@ export function ceilingKinks(room) {
   const axis = ns ? 'x' : 'y';
   return [[axis, lo], [axis, lo + run], [axis, hi - run], [axis, hi]];
 }
+
+/**
+ * Floor area INSIDE the walls (what you'd actually buy flooring for), in sq in.
+ * Room outlines run along wall centerlines, so each edge is pulled inward by half
+ * the thickness of the wall it sits on (0 for open boundaries with no wall).
+ */
+export function netFloorArea(level, room) {
+  const pts = room.points, n = pts.length;
+  let signed = 0;
+  for (let i = 0; i < n; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % n]; signed += x1 * y2 - x2 * y1; }
+  const ccw = signed > 0;
+  const lines = pts.map((a, i) => {
+    const b = pts[(i + 1) % n];
+    const ex = b[0] - a[0], ey = b[1] - a[1], L = Math.hypot(ex, ey) || 1;
+    const nx = (ccw ? -ey : ey) / L, ny = (ccw ? ex : -ex) / L; // inward normal
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    let d = 0;
+    for (const w of level.walls) {
+      const vx = w.b[0] - w.a[0], vy = w.b[1] - w.a[1], l2 = vx * vx + vy * vy || 1;
+      const t = Math.max(0, Math.min(1, ((mid[0] - w.a[0]) * vx + (mid[1] - w.a[1]) * vy) / l2));
+      const dist = Math.hypot(mid[0] - (w.a[0] + t * vx), mid[1] - (w.a[1] + t * vy));
+      const par = Math.abs(ex * vy - ey * vx) / (L * Math.sqrt(l2)) < 0.05;
+      if (dist < 1 && par) { d = w.thickness / 2; break; }
+    }
+    return { p: [a[0] + nx * d, a[1] + ny * d], dir: [ex / L, ey / L], n: [nx, ny], d, a };
+  });
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const l1 = lines[(i - 1 + n) % n], l2 = lines[i];
+    const det = l1.dir[0] * l2.dir[1] - l1.dir[1] * l2.dir[0];
+    if (Math.abs(det) < 1e-6) { out.push([l2.a[0] + l2.n[0] * l2.d, l2.a[1] + l2.n[1] * l2.d]); continue; }
+    const rx = l2.p[0] - l1.p[0], ry = l2.p[1] - l1.p[1];
+    const t = (rx * l2.dir[1] - ry * l2.dir[0]) / det;
+    out.push([l1.p[0] + l1.dir[0] * t, l1.p[1] + l1.dir[1] * t]);
+  }
+  return polygonArea(out);
+}

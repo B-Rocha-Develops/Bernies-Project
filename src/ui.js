@@ -5,6 +5,7 @@ import { SHEENS, swatchURL } from './materials.js';
 import { len, fmt } from './units.js';
 import { normalizeHouse, levelBounds } from './house-model.js';
 import { downloadFile, pickFile } from './store.js';
+import { roomEstimate } from './estimate.js';
 
 // ---------- tiny DOM helper ----------
 function h(tag, attrs = {}, ...kids) {
@@ -206,6 +207,20 @@ function estimateTab(p) {
     }
     p.append(tb);
   };
+  // ---- room by room
+  const rooms = roomEstimate(app.stats);
+  p.append(h('h3', {}, 'By room'), h('p', { class: 'muted small' }, 'Floor = area inside the walls. Paint = 2 coats @ 350 sq ft/gal; tiled wall areas and openings excluded.'));
+  const rt = h('table', { class: 'est' });
+  rt.append(h('tr', {}, h('th', {}, 'Room'), h('th', {}, 'Floor'), h('th', {}, 'Walls'), h('th', {}, 'Ceiling')));
+  let lastLevel = null;
+  for (const r of rooms) {
+    if (r.level !== lastLevel) { rt.append(h('tr', {}, h('td', { colspan: 4 }, h('b', {}, r.level)))); lastLevel = r.level; }
+    rt.append(h('tr', {}, h('td', {}, r.name),
+      h('td', { class: 'num' }, `${Math.round(r.floor)} ft²`),
+      h('td', { class: 'num' }, `${Math.round(r.walls)} ft²`, h('small', {}, `${r.wallGal.toFixed(2)} gal`)),
+      h('td', { class: 'num' }, `${Math.round(r.ceiling)} ft²`, h('small', {}, `${r.ceilGal.toFixed(2)} gal`))));
+  }
+  p.append(h('div', { style: { overflowX: 'auto' } }, rt));
   section('Paint', est.paint);
   section('Flooring', est.floors);
   section('Wall tile', est.tile);

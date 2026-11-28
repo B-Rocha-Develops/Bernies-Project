@@ -11,7 +11,7 @@
 // so clicks can be mapped back to the thing you want to edit.
 
 import * as THREE from 'three';
-import { roomAt, ceilingAt, ceilingKinks } from './house-model.js';
+import { roomAt, ceilingAt, ceilingKinks, netFloorArea } from './house-model.js';
 import { wallFinish, floorFinish, ceilingFinish, sideKey } from './design.js';
 import { paintMaterial, surfaceMaterial, glassMaterial, capMaterial } from './materials.js';
 
@@ -70,6 +70,11 @@ function isConnected(level, wall, pt) {
 
 export function newStats() {
   return { paint: new Map(), tile: new Map(), floor: new Map(), baseboard: 0, rooms: new Map() };
+}
+// per-room totals (sq ft / inches) for the room-by-room estimate
+function roomStat(stats, room, level, field, amount) {
+  if (!stats.rooms.has(room.id)) stats.rooms.set(room.id, { id: room.id, name: room.name, level: level.name, walls: 0, tile: 0, ceiling: 0, floor: 0, baseboard: 0 });
+  stats.rooms.get(room.id)[field] += amount;
 }
 function addStat(map, key, data, area, roomName) {
   if (!map.has(key)) map.set(key, { ...data, area: 0, rooms: new Set() });
@@ -171,12 +176,12 @@ function buildWall(B, glass, caps, level, wall, design, stats) {
         if (tileH > va) {
           const la = Math.max(va, Math.min(ta, tileH)), lb = Math.max(va, Math.min(tb, tileH));
           quadV(ua, ub, va, va, la, lb, w, normal, tileMat, meta, s);
-          if (room) addStat(stats.tile, JSON.stringify(fin.tile), { finish: fin.tile, surface: 'wall' }, (statW * ((la + lb) / 2 - va)) / 144, room.name);
+          if (room) { const a = (statW * ((la + lb) / 2 - va)) / 144; addStat(stats.tile, JSON.stringify(fin.tile), { finish: fin.tile, surface: 'wall' }, a, room.name); roomStat(stats, room, level, 'tile', a); }
         }
         const ba = Math.min(Math.max(va, tileH), ta), bb = Math.min(Math.max(va, tileH), tb);
         if (ta > ba || tb > bb) {
           quadV(ua, ub, ba, bb, ta, tb, w, normal, paintMat, meta, 1);
-          if (room) addStat(stats.paint, `${fin.paint.color}|${fin.paint.sheen}|wall`, { color: fin.paint.color, sheen: fin.paint.sheen, surface: 'walls' }, (statW * ((ta - ba + tb - bb) / 2)) / 144, room.name);
+          if (room) { const a = (statW * ((ta - ba + tb - bb) / 2)) / 144; addStat(stats.paint, `${fin.paint.color}|${fin.paint.sheen}|wall`, { color: fin.paint.color, sheen: fin.paint.sheen, surface: 'walls' }, a, room.name); roomStat(stats, room, level, 'walls', a); }
         }
       }
       // tile cap / bullnose line where tile stops below the ceiling
@@ -187,6 +192,7 @@ function buildWall(B, glass, caps, level, wall, design, stats) {
       if (room && (!op || op.sill > 0) && tileH <= 0) {
         box(ua, ub, 0, 4.5, w, w + s * 0.75, trim, trimMeta, [s > 0 ? 'w+' : 'w-', 'v+']);
         stats.baseboard += statW;
+        roomStat(stats, room, level, 'baseboard', statW);
       }
     }
     // top cap (visible in dollhouse view), following the ceiling slope
@@ -303,10 +309,14 @@ export function buildHouse(house, design) {
     for (const room of level.rooms) {
       const ff = floorFinish(design, room.id);
       addPolygon(floors, room.points, level.elevation, true, surfaceMaterial(ff), { kind: 'floor', roomId: room.id, levelId: level.id });
-      addStat(stats.floor, JSON.stringify(ff), { finish: ff }, room.area / 144, room.name);
+      const net = netFloorArea(level, room) / 144;
+      addStat(stats.floor, JSON.stringify(ff), { finish: ff }, net, room.name);
+      roomStat(stats, room, level, 'floor', net);
       const cf = ceilingFinish(design, room.id);
       const ceilArea = addCeiling(ceilings, room, level.elevation, paintMaterial(cf.paint), { kind: 'ceiling', roomId: room.id, levelId: level.id });
-      addStat(stats.paint, `${cf.paint.color}|${cf.paint.sheen}|ceiling`, { color: cf.paint.color, sheen: cf.paint.sheen, surface: 'ceilings' }, ceilArea / 144, room.name);
+      const netC = (ceilArea * net * 144 / Math.max(1, room.area)) / 144; // sloped area scaled to inside-the-walls
+      addStat(stats.paint, `${cf.paint.color}|${cf.paint.sheen}|ceiling`, { color: cf.paint.color, sheen: cf.paint.sheen, surface: 'ceilings' }, netC, room.name);
+      roomStat(stats, room, level, 'ceiling', netC);
     }
     const wallMeshes = walls.build();
     const floorMeshes = floors.build({ cast: false });

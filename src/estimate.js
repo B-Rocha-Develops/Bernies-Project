@@ -34,3 +34,13 @@ export function estimate(stats) {
   const trim = [{ key: 'trim|baseboard', kind: 'Trim', label: 'Baseboard', area: 0, qty: Math.ceil((stats.baseboard / 12) * 1.1), unit: 'lin ft', rooms: [], note: 'incl. 10% waste' }];
   return { paint, floors, tile, trim };
 }
+
+/** Room-by-room paint & flooring quantities. */
+export function roomEstimate(stats) {
+  const gal = (sqft) => (sqft * COATS) / COVERAGE_SQFT_PER_GAL;
+  return [...stats.rooms.values()].map((r) => ({
+    ...r,
+    wallGal: gal(r.walls), ceilGal: gal(r.ceiling),
+    baseboardFt: r.baseboard / 12,
+  }));
+}
