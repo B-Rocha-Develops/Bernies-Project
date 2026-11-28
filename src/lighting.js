@@ -3,9 +3,10 @@
 
 import * as THREE from 'three';
 import { kelvinToRGB } from './materials.js';
-import { polygonCentroid } from './house-model.js';
+import { polygonCentroid, ceilingAt } from './house-model.js';
 
 export const LIGHT_PRESETS = {
+  'Daylight + lights on (listing look)': { sun: 2.2, sunTemp: 5800, sunAz: 200, sunEl: 50, sky: 2.2, skyTemp: 6800, bulbs: true, bulbTemp: 4300, bulb: 0.45, exposure: 1.05 },
   'Midday sun': { sun: 2.6, sunTemp: 5800, sunAz: 200, sunEl: 55, sky: 2.2, skyTemp: 7500, bulbs: false, bulbTemp: 2700, bulb: 1, exposure: 1.0 },
   'Morning (east)': { sun: 2.0, sunTemp: 4800, sunAz: 100, sunEl: 22, sky: 2.0, skyTemp: 8000, bulbs: false, bulbTemp: 2700, bulb: 1, exposure: 1.05 },
   'Golden hour (west)': { sun: 1.9, sunTemp: 3300, sunAz: 265, sunEl: 10, sky: 1.4, skyTemp: 6500, bulbs: false, bulbTemp: 2700, bulb: 1, exposure: 1.1 },
@@ -15,7 +16,7 @@ export const LIGHT_PRESETS = {
   'Evening – 4000K cool white': { sun: 0, sunTemp: 6500, sunAz: 200, sunEl: 50, sky: 0.15, skyTemp: 9000, bulbs: true, bulbTemp: 4000, bulb: 1.2, exposure: 1.1 },
   'Evening – 5000K daylight bulbs': { sun: 0, sunTemp: 6500, sunAz: 200, sunEl: 50, sky: 0.15, skyTemp: 9000, bulbs: true, bulbTemp: 5000, bulb: 1.2, exposure: 1.1 },
 };
-export const DEFAULT_LIGHTING = { preset: 'Midday sun', ...LIGHT_PRESETS['Midday sun'] };
+export const DEFAULT_LIGHTING = { preset: 'Daylight + lights on (listing look)', ...LIGHT_PRESETS['Daylight + lights on (listing look)'] };
 
 export class Lighting {
   constructor(scene) {
@@ -52,9 +53,10 @@ export class Lighting {
       for (const r of L.rooms) {
         const [cx, cz] = polygonCentroid(r.points);
         const light = new THREE.PointLight(0xffffff, 1, 0, 2);
-        light.position.set(cx, L.elevation + r.ceiling - 10, cz);
+        const ch = ceilingAt(r, cx, cz);
+        light.position.set(cx, L.elevation + ch - 10, cz);
         light.userData.area = r.area;
-        light.userData.h = r.ceiling - 10;
+        light.userData.h = ch - 10;
         this.bulbs.add(light);
       }
     }
@@ -75,11 +77,13 @@ export class Lighting {
     this.sun.position.set(c.x + Math.sin(az) * Math.cos(el) * R, c.y + Math.sin(el) * R, c.z - Math.cos(az) * Math.cos(el) * R);
     this.sun.target.position.copy(c);
     this.hemi.color.copy(adapt(s.skyTemp));
-    this.hemi.groundColor.set(0xb9ae9e); // light bounced off floors
+    this.hemi.groundColor.set(0xdedbd6); // light bounced off floors & walls (near-neutral)
     this.hemi.intensity = s.sky;
     // bulbs also bounce off floors/walls onto ceilings: approximate with tinted ambient
-    this.ambient.color.copy(s.bulbs ? adapt(s.bulbTemp) : new THREE.Color(1, 1, 1));
-    this.ambient.intensity = s.bulbs ? 0.06 + 0.3 * s.bulb : 0.22;
+    // fill light: neutral in daytime, bulb-tinted at night
+    const day = s.sun > 0.5 || s.sky > 1;
+    this.ambient.color.copy(s.bulbs && !day ? adapt(s.bulbTemp) : new THREE.Color(1, 1, 1));
+    this.ambient.intensity = day ? 0.35 : s.bulbs ? 0.1 + 0.3 * s.bulb : 0.05;
     const bc = adapt(s.bulbTemp);
     for (const b of this.bulbs.children) {
       b.visible = !!s.bulbs;

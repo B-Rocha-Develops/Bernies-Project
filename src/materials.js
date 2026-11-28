@@ -124,7 +124,7 @@ function patternCanvases(f) {
   if (f.type === 'hardwood') pat = plankRects(f, rng);
   else pat = tileRects(f, rng);
   const maxDim = Math.max(pat.pw, pat.ph);
-  const s = Math.min(24, Math.max(2, 1400 / maxDim)); // pixels per inch
+  const s = Math.min(24, Math.max(2, (f.type === 'hardwood' ? 2048 : 1400) / maxDim)); // pixels per inch
   const W = Math.max(4, Math.round(pat.pw * s)), H = Math.max(4, Math.round(pat.ph * s));
   const sx = W / pat.pw; // exact scale used
   const col = document.createElement('canvas'); col.width = W; col.height = H;
@@ -135,32 +135,87 @@ function patternCanvases(f) {
   if (f.type === 'hardwood') {
     const base = f.color || '#a87b4f';
     const v = f.variation ?? 0.5;
-    const tones = [0, 1, 2, 3, 4, 5].map(() => shade(base, (rng() - 0.5) * 0.16 * v));
-    c.fillStyle = shade(base, -0.25); c.fillRect(0, 0, W, H);
+    // plank tones: lightness + slight warm/cool drift, like printed LVP or real boards
+    const tones = [0, 1, 2, 3, 4, 5, 6, 7].map(() => {
+      const cc = new THREE.Color(shade(base, (rng() - 0.5) * 0.3 * v));
+      cc.offsetHSL((rng() - 0.5) * 0.02, (rng() - 0.5) * 0.06 * v, 0);
+      return '#' + cc.getHexString();
+    });
+    c.fillStyle = shade(base, -0.3); c.fillRect(0, 0, W, H);
     b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
     for (const r of pat.rects) {
       const tone = tones[r.c % tones.length];
       const horiz = r.w >= r.h;
+      const seed = rng();
       drawWrapped(c, r.x + g / 2, r.y + g / 2, r.w - g, r.h - g, pat.pw, pat.ph, sx, (X, Y, w, h) => {
-        c.fillStyle = tone; c.fillRect(X, Y, w, h);
-        // grain streaks
+        const pr = mulberry32(Math.floor(seed * 1e9));
+        const len = horiz ? w : h, across = horiz ? h : w;
+        const at = (t, o) => (horiz ? [X + t, Y + o] : [X + o, Y + t]);
         c.save(); c.beginPath(); c.rect(X, Y, w, h); c.clip();
-        const n = Math.round((horiz ? h : w) / (sx * 0.35));
+        c.fillStyle = tone; c.fillRect(X, Y, w, h);
+        // soft lengthwise streaks
+        const gr = horiz ? c.createLinearGradient(X, Y, X, Y + h) : c.createLinearGradient(X, Y, X + w, Y);
+        for (let k = 0; k <= 5; k++) gr.addColorStop(k / 5, pr() > 0.5 ? `rgba(255,255,255,${0.07 * pr()})` : `rgba(0,0,0,${0.09 * pr()})`);
+        c.fillStyle = gr; c.fillRect(X, Y, w, h);
+        // patches of weathering along the length
+        for (let k = 0; k < 4; k++) {
+          const t0 = pr() * len, tl = len * (0.1 + pr() * 0.3);
+          const g2 = horiz ? c.createLinearGradient(X + t0, 0, X + t0 + tl, 0) : c.createLinearGradient(0, Y + t0, 0, Y + t0 + tl);
+          const col2 = pr() > 0.5 ? '255,255,255' : '0,0,0';
+          g2.addColorStop(0, `rgba(${col2},0)`); g2.addColorStop(0.5, `rgba(${col2},${0.05 + 0.07 * pr()})`); g2.addColorStop(1, `rgba(${col2},0)`);
+          c.fillStyle = g2; c.fillRect(X, Y, w, h);
+        }
+        // grain: many fine wavy lines
+        const n = Math.round(across / Math.max(1.2, sx * 0.09));
         for (let i = 0; i < n; i++) {
-          c.strokeStyle = shade(tone, (rng() - 0.5) * 0.09);
-          c.globalAlpha = 0.35 + rng() * 0.4;
-          c.lineWidth = Math.max(1, sx * (0.06 + rng() * 0.18));
+          const o = pr() * across, amp = pr() * sx * 0.35, fq = (1 + pr() * 3) * Math.PI * 2 / len, ph = pr() * 6;
+          const dark = pr() > 0.35;
+          c.strokeStyle = dark ? `rgba(30,24,20,${0.05 + pr() * 0.16})` : `rgba(255,255,255,${0.04 + pr() * 0.1})`;
+          c.lineWidth = Math.max(0.6, sx * (0.03 + pr() * 0.08));
           c.beginPath();
-          const off = rng() * (horiz ? h : w);
-          const amp = sx * rng() * 0.25;
-          if (horiz) { c.moveTo(X, Y + off); c.bezierCurveTo(X + w * 0.3, Y + off + amp, X + w * 0.7, Y + off - amp, X + w, Y + off); }
-          else { c.moveTo(X + off, Y); c.bezierCurveTo(X + off + amp, Y + h * 0.3, X + off - amp, Y + h * 0.7, X + off, Y + h); }
+          for (let k = 0; k <= 32; k++) {
+            const t = (k / 32) * len;
+            const [px, py] = at(t, o + Math.sin(t * fq + ph) * amp);
+            k ? c.lineTo(px, py) : c.moveTo(px, py);
+          }
           c.stroke();
         }
-        c.restore(); c.globalAlpha = 1;
+        // cathedral figure on some boards
+        if (pr() < 0.35) {
+          const cx = pr() * len, co = across * (0.3 + pr() * 0.4);
+          for (let k = 1; k < 7; k++) {
+            c.strokeStyle = `rgba(30,24,20,${0.1 + pr() * 0.08})`; c.lineWidth = Math.max(0.7, sx * 0.06);
+            c.beginPath();
+            for (let j = -16; j <= 16; j++) {
+              const t = cx + j * k * sx * 0.9, off = co + (j * j) * 0.012 * across / k - k * across * 0.06;
+              const [px, py] = at(t, off);
+              j === -16 ? c.moveTo(px, py) : c.lineTo(px, py);
+            }
+            c.stroke();
+          }
+        }
+        // occasional knot
+        if (pr() < 0.18) {
+          const [kx, ky] = at(pr() * len, across * (0.25 + pr() * 0.5));
+          const rad = sx * (0.25 + pr() * 0.35);
+          const kg = c.createRadialGradient(kx, ky, 0, kx, ky, rad * 3);
+          kg.addColorStop(0, 'rgba(35,28,22,0.55)'); kg.addColorStop(0.35, 'rgba(35,28,22,0.25)'); kg.addColorStop(1, 'rgba(35,28,22,0)');
+          c.fillStyle = kg; c.fillRect(kx - rad * 3, ky - rad * 3, rad * 6, rad * 6);
+        }
+        // fine flecks
+        for (let k = 0; k < len * across / (sx * sx) * 0.6; k++) {
+          const [px, py] = at(pr() * len, pr() * across);
+          c.fillStyle = pr() > 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)';
+          c.fillRect(px, py, horiz ? sx * 0.5 : 1, horiz ? 1 : sx * 0.5);
+        }
+        // micro-bevel
+        c.fillStyle = 'rgba(255,255,255,0.12)'; horiz ? c.fillRect(X, Y, w, 1) : c.fillRect(X, Y, 1, h);
+        c.fillStyle = 'rgba(0,0,0,0.18)'; horiz ? c.fillRect(X, Y + h - 1, w, 1) : c.fillRect(X + w - 1, Y, 1, h);
+        c.restore();
       });
       drawWrapped(b, r.x + g / 2, r.y + g / 2, r.w - g, r.h - g, pat.pw, pat.ph, sx, (X, Y, w, h) => {
         b.fillStyle = '#fff'; b.fillRect(X, Y, w, h);
+        b.fillStyle = 'rgba(0,0,0,0.25)'; horiz ? b.fillRect(X, Y + h - 2, w, 2) : b.fillRect(X + w - 2, Y, 2, h);
       });
     }
   } else {
@@ -170,19 +225,139 @@ function patternCanvases(f) {
     b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
     for (const r of pat.rects) {
       const tone = shade(colors[r.c % colors.length], (rng() - 0.5) * 0.08 * v * 4);
+      const seed = rng();
       drawWrapped(c, r.x + g / 2, r.y + g / 2, r.w - g, r.h - g, pat.pw, pat.ph, sx, (X, Y, w, h) => {
+        c.save(); c.beginPath(); c.rect(X, Y, w, h); c.clip();
         c.fillStyle = tone; c.fillRect(X, Y, w, h);
+        tileSurface(c, f, X, Y, w, h, sx, mulberry32(Math.floor(seed * 1e9)), tone);
         // subtle glaze highlight
         const grd = c.createLinearGradient(X, Y, X + w, Y + h);
         grd.addColorStop(0, 'rgba(255,255,255,0.06)'); grd.addColorStop(1, 'rgba(0,0,0,0.05)');
         c.fillStyle = grd; c.fillRect(X, Y, w, h);
+        c.restore();
       });
       drawWrapped(b, r.x + g / 2, r.y + g / 2, r.w - g, r.h - g, pat.pw, pat.ph, sx, (X, Y, w, h) => {
         b.fillStyle = '#fff'; b.fillRect(X, Y, w, h);
+        if (f.surface === 'wave') {
+          b.save(); b.beginPath(); b.rect(X, Y, w, h); b.clip();
+          waveLines(b, X, Y, w, h, sx, mulberry32(Math.floor(seed * 1e9)), true);
+          b.restore();
+        }
       });
     }
   }
   return { col, bump, pw: pat.pw, ph: pat.ph };
+}
+
+
+// ---------- decorative tile surfaces (drawn inside one tile, already clipped) ----------
+function waveLines(c, X, Y, w, h, sx, pr, bump) {
+  // flowing horizontal ridges like 3D "wave" ceramic wall tile
+  const n = Math.max(3, Math.round(h / (sx * 1.1)));
+  const amp = sx * 0.6, fq = (Math.PI * 2) / Math.max(1, w * (0.6 + pr() * 0.3)), ph = pr() * 6;
+  for (let i = 0; i <= n; i++) {
+    const y0 = Y + (i / n) * h;
+    for (const [dy, col] of [[0, bump ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.10)'], [sx * 0.35, bump ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.35)']]) {
+      c.strokeStyle = col; c.lineWidth = Math.max(1, sx * 0.25);
+      c.beginPath();
+      for (let k = 0; k <= 40; k++) {
+        const x = X + (k / 40) * w;
+        const y = y0 + dy + Math.sin(x * fq + ph + i * 0.5) * amp + Math.sin(x * fq * 2.3 + i) * amp * 0.3;
+        k ? c.lineTo(x, y) : c.moveTo(x, y);
+      }
+      c.stroke();
+    }
+  }
+}
+
+function tileSurface(c, f, X, Y, w, h, sx, pr, tone) {
+  if (f.surface === 'marble') {
+    // soft clouding
+    for (let k = 0; k < 6; k++) {
+      const cx = X + pr() * w, cy = Y + pr() * h, rad = Math.max(w, h) * (0.2 + pr() * 0.4);
+      const g = c.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      const col = pr() > 0.5 ? '255,255,255' : '40,60,70';
+      g.addColorStop(0, `rgba(${col},${0.08 + pr() * 0.1})`); g.addColorStop(1, `rgba(${col},0)`);
+      c.fillStyle = g; c.fillRect(X, Y, w, h);
+    }
+    // veins: wandering lines, layered soft → sharp
+    const veins = f.veins || ['#a5683f', '#efe7d8', '#5f727c'];
+    const nv = 2 + Math.floor(pr() * 3);
+    for (let k = 0; k < nv; k++) {
+      const pts = [];
+      let x = X - w * 0.1, y = Y + pr() * h, ang = (pr() - 0.5) * 1.2;
+      while (x < X + w * 1.1 && pts.length < 200) {
+        pts.push([x, y]);
+        ang += (pr() - 0.5) * 0.6; ang = Math.max(-1.1, Math.min(1.1, ang));
+        x += Math.cos(ang) * sx * 1.5; y += Math.sin(ang) * sx * 1.5;
+      }
+      const col = veins[k % veins.length];
+      for (const [lw, a] of [[sx * 2.2, 0.08], [sx * 0.9, 0.22], [sx * 0.3, 0.7]]) {
+        c.strokeStyle = col; c.globalAlpha = a; c.lineWidth = lw * (0.5 + pr());
+        c.beginPath(); pts.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py))); c.stroke();
+      }
+      c.globalAlpha = 1;
+    }
+  } else if (f.surface === 'wave') {
+    waveLines(c, X, Y, w, h, sx, pr, false);
+  } else if (f.surface === 'encaustic') {
+    // patterned cement-style tile: quarter motifs meet at the corners, so 4 tiles form a medallion
+    const ink = f.ink || shade(tone, -0.25);
+    c.strokeStyle = ink; c.fillStyle = ink; c.lineWidth = Math.max(1, sx * 0.18);
+    const R = Math.min(w, h);
+    for (const [cx, cy] of [[X, Y], [X + w, Y], [X, Y + h], [X + w, Y + h]]) {
+      c.beginPath(); c.arc(cx, cy, R * 0.42, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.arc(cx, cy, R * 0.3, 0, Math.PI * 2); c.stroke();
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        c.beginPath(); c.ellipse(cx + Math.cos(a) * R * 0.18, cy + Math.sin(a) * R * 0.18, R * 0.07, R * 0.035, a, 0, Math.PI * 2); c.fill();
+      }
+    }
+    const cx = X + w / 2, cy = Y + h / 2;
+    c.beginPath();
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+      c.moveTo(cx, cy); c.quadraticCurveTo(cx + Math.cos(a - 0.5) * R * 0.3, cy + Math.sin(a - 0.5) * R * 0.3, cx + Math.cos(a) * R * 0.28, cy + Math.sin(a) * R * 0.28);
+      c.quadraticCurveTo(cx + Math.cos(a + 0.5) * R * 0.3, cy + Math.sin(a + 0.5) * R * 0.3, cx, cy);
+    }
+    c.fill();
+    c.globalAlpha = 0.5; c.strokeRect(X + R * 0.04, Y + R * 0.04, w - R * 0.08, h - R * 0.08); c.globalAlpha = 1;
+    // printed-cement mottling
+    for (let k = 0; k < 40; k++) { c.fillStyle = pr() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)'; c.fillRect(X + pr() * w, Y + pr() * h, sx * pr() * 1.5, sx * pr() * 1.5); }
+  }
+}
+
+// ---------- hexagon mosaic (pointy-top), e.g. kitchen backsplash ----------
+function hexCanvases(f, rng) {
+  const a = Math.max(0.3, (f.tileW || 1) / Math.sqrt(3));        // side length; tileW = flat-to-flat width
+  const g = f.grout ?? 0.0625;
+  const hw = Math.sqrt(3) * a, rowH = 1.5 * a;
+  const NC = 6, NR = 6;                                           // repeat block in offset coords (even rows)
+  const PW = NC * hw, PH = NR * rowH;
+  const s = Math.min(40, 1024 / Math.max(PW, PH));
+  const W = Math.round(PW * s), H = Math.round(PH * s);
+  const col = document.createElement('canvas'); col.width = W; col.height = H;
+  const bump = document.createElement('canvas'); bump.width = W; bump.height = H;
+  const c = col.getContext('2d'), b = bump.getContext('2d');
+  c.fillStyle = f.groutColor || '#d9d9d6'; c.fillRect(0, 0, W, H);
+  b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
+  const colors = f.colors && f.colors.length ? f.colors : ['#eeeeee', '#999999'];
+  // rings of accent hexes inside each repeat block
+  const cube = (cq, rr) => { const q = cq - (rr - (rr & 1)) / 2; return [q, rr, -q - rr]; };
+  const center = cube(3, 3);
+  const ringOf = (cq, rr) => { const p = cube(cq, rr); return Math.max(Math.abs(p[0] - center[0]), Math.abs(p[1] - center[1]), Math.abs(p[2] - center[2])); };
+  const hexPath = (ctx, cx, cy, rad) => { ctx.beginPath(); for (let k = 0; k < 6; k++) { const an = Math.PI / 6 + (k * Math.PI) / 3; const px = cx + rad * Math.cos(an), py = cy + rad * Math.sin(an); k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); };
+  for (let rr = -1; rr <= NR; rr++) for (let cq = -1; cq <= NC; cq++) {
+    const ring = ringOf(((cq % NC) + NC) % NC, ((rr % NR) + NR) % NR);
+    const ci = f.rings ? (ring === 2 || ring === 0 ? 1 : 0) : Math.floor(rng() * colors.length);
+    const tone = shade(colors[ci % colors.length], (rng() - 0.5) * 0.05);
+    const cx = (cq * hw + ((rr & 1) ? hw / 2 : 0) + hw / 2) * s, cy = (rr * rowH + a) * s;
+    for (const ox of [0, W, -W]) for (const oy of [0, H, -H]) {
+      hexPath(c, cx + ox, cy + oy, (a - g / 2) * s); c.fillStyle = tone; c.fill();
+      hexPath(b, cx + ox, cy + oy, (a - g / 2) * s); b.fillStyle = '#fff'; b.fill();
+    }
+  }
+  return { col, bump, pw: PW, ph: PH };
 }
 
 function noiseCanvases(f) {
@@ -195,6 +370,9 @@ function noiseCanvases(f) {
   const rgb = {};
   new THREE.Color(f.color || (f.type === 'carpet' ? '#b9ad9a' : '#9a9a96')).getRGB(rgb, THREE.SRGBColorSpace);
   const img = c.createImageData(size, size), bimg = b.createImageData(size, size);
+  // multi-color fibers (speckled / frieze carpet): f.colors = [main, light, dark, accent]
+  const speck = f.type === 'carpet' && f.colors?.length ? f.colors.map((h) => { const o = {}; new THREE.Color(h).getRGB(o, THREE.SRGBColorSpace); return o; }) : null;
+  while (speck && speck.length < 4) speck.push(speck[0]);
   // value noise (tileable) with a few octaves
   const grid = (n) => { const a = []; for (let i = 0; i < n * n; i++) a.push(rng()); return a; };
   const octs = f.type === 'carpet' ? [[64, 0.6], [128, 0.4]] : [[4, 0.45], [16, 0.3], [64, 0.25]];
@@ -212,12 +390,14 @@ function noiseCanvases(f) {
       const bot = at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx;
       v += (top * (1 - fy) + bot * fy) * w;
     });
-    const amp = f.type === 'carpet' ? 0.22 : 0.16;
+    const amp = f.type === 'carpet' ? 0.22 : (f.amp ?? 0.16);
     const m = 1 + (v - 0.5) * amp * 2;
     const i = (y * size + x) * 4;
-    img.data[i] = Math.min(255, rgb.r * 255 * m);
-    img.data[i + 1] = Math.min(255, rgb.g * 255 * m);
-    img.data[i + 2] = Math.min(255, rgb.b * 255 * m);
+    let base = rgb;
+    if (speck) { const r = rng(); base = speck[r < 0.5 ? 0 : r < 0.75 ? 1 : r < 0.92 ? 2 : 3 % speck.length] || rgb; }
+    img.data[i] = Math.min(255, base.r * 255 * m);
+    img.data[i + 1] = Math.min(255, base.g * 255 * m);
+    img.data[i + 2] = Math.min(255, base.b * 255 * m);
     img.data[i + 3] = 255;
     const bv = f.type === 'carpet' ? rng() * 255 : v * 255;
     bimg.data[i] = bimg.data[i + 1] = bimg.data[i + 2] = bv; bimg.data[i + 3] = 255;
@@ -230,7 +410,8 @@ export function finishCanvases(f) {
   const key = JSON.stringify(f);
   if (texCache.has(key)) return texCache.get(key);
   let out = null;
-  if (f.type === 'hardwood' || f.type === 'tile') out = patternCanvases(f);
+  if (f.type === 'tile' && f.pattern === 'hex') out = hexCanvases(f, mulberry32(hashStr(key)));
+  else if (f.type === 'hardwood' || f.type === 'tile') out = patternCanvases(f);
   else if (f.type === 'carpet' || f.type === 'concrete') out = noiseCanvases(f);
   texCache.set(key, out);
   return out;

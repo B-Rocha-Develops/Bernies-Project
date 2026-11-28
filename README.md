@@ -81,7 +81,7 @@ src/main.js                renderer, modes, picking, dragging, clearances
 
 ## Roadmap
 
-1. **Sloped ceilings, knee walls & dormers** for the Cape Cod upper floor (currently flat).
+1. **Dormers** (sloped & knee-wall ceilings are done).
 2. **Draw-the-plan editor** — create/drag walls and openings in Plan view instead of editing JSON.
 3. **Photo textures** — use a photo of an actual tile/flooring sample as the material.
 4. **Real furniture models** — import `.glb` files (many retailers/3D sites provide them).

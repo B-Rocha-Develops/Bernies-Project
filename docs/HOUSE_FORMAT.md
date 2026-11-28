@@ -72,7 +72,14 @@ change measurements without losing your schemes.
 
 - `points`: the room outline on wall centerlines, in order (either direction).
   Any polygon works (L-shapes, angled walls).
-- `ceiling`: optional ceiling height (defaults to the level height).
+- `ceiling`: optional ceiling height (defaults to the level height), or a sloped ceiling:
+  - **Shed** (one slope), e.g. a den that drops toward the back wall:
+    `{ "type": "shed", "high": "8'2\"", "low": "6'8\"", "lowSide": "north" }`
+  - **Gable** (Cape Cod knee walls), sloping down to two walls with an optional flat strip in the middle:
+    `{ "type": "gable", "ridge": "ns", "low": "3'0\"", "high": "6'0\"", "flat": 30 }`
+    — `ridge` is the direction the peak runs (`"ns"` or `"ew"`), `low` is the knee-wall height,
+    `high` the flat/peak height, `flat` the width of the flat part.
+  Walls automatically follow the slope, and the paint estimate uses the real sloped areas.
 - If rooms overlap, the smaller one wins (handy for a closet inside a bedroom).
 
 ## Designs (stored separately, for reference)
@@ -83,6 +90,5 @@ stable** when you correct measurements and your schemes will carry over.
 
 ## Current limitations
 
-- Ceilings are flat. Cape Cod sloped ceilings / knee walls / dormers are
-  approximated with flat ceilings for now (next on the roadmap).
+- Dormers (a sloped ceiling interrupted by a box-shaped bump-out) aren't modelled yet.
 - No roof or exterior landscaping.

@@ -451,9 +451,11 @@ function surfaceEditor(finish, presets, onChange, opts = {}) {
     form.append(h('label', { class: 'field' }, 'Color variation', h('input', { type: 'range', min: 0, max: 1.5, step: 0.05, value: f.variation ?? 0.5, onchange: (e) => emit({ variation: Number(e.target.value) }) })));
   } else if (f.type === 'tile') {
     form.append(h('div', { class: 'grid2' }, num('Tile width', 'tileW', 12), num('Tile height', 'tileH', 12)),
-      h('div', { class: 'grid2' }, sel('Pattern', 'pattern', [['grid', 'Grid / stacked'], ['offset', 'Offset (brick)'], ['checker', 'Checkerboard'], ['herringbone', 'Herringbone']], 'grid'),
+      h('div', { class: 'grid2' }, sel('Pattern', 'pattern', [['grid', 'Grid / stacked'], ['offset', 'Offset (brick)'], ['checker', 'Checkerboard'], ['herringbone', 'Herringbone'], ['hex', 'Hexagon mosaic']], 'grid'),
         f.pattern === 'offset' ? sel('Offset', 'offset', [[0.5, '½ (running bond)'], [0.333, '⅓'], [0.25, '¼']], 0.5) : sel('Rotation', 'rotation', [[0, '0°'], [45, '45° (diagonal)'], [90, '90°']], 0)),
       h('div', { class: 'grid2' }, num('Grout width', 'grout', 0.125, 0.0625), color('Grout color', 'groutColor')),
+      h('div', { class: 'grid2' }, sel('Surface', 'surface', [['plain', 'Plain / glazed'], ['marble', 'Marble veining'], ['wave', 'Wave relief'], ['encaustic', 'Patterned (cement)']], 'plain'),
+        f.surface === 'encaustic' ? color('Pattern color', 'ink') : f.surface === 'marble' ? h('span') : h('span')),
       h('div', { class: 'grid2' }, sel('Finish', 'finish', [['gloss', 'Glossy'], ['matte', 'Matte']], 'gloss'),
         h('label', { class: 'field' }, 'Shade variation', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: f.variation ?? 0.15, onchange: (e) => emit({ variation: Number(e.target.value) }) }))));
     const cols = f.colors?.length ? f.colors : ['#eeeeee'];

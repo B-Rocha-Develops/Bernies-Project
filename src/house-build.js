@@ -11,7 +11,7 @@
 // so clicks can be mapped back to the thing you want to edit.
 
 import * as THREE from 'three';
-import { roomAt } from './house-model.js';
+import { roomAt, ceilingAt, ceilingKinks } from './house-model.js';
 import { wallFinish, floorFinish, ceilingFinish, sideKey } from './design.js';
 import { paintMaterial, surfaceMaterial, glassMaterial, capMaterial } from './materials.js';
 
@@ -106,13 +106,12 @@ function buildWall(B, glass, caps, level, wall, design, stats) {
     if (f.includes('v-')) B.quad([P(ua, va, wa), P(ub, va, wa), P(ub, va, wb), P(ua, va, wb)], [[ua, wa], [ub, wa], [ub, wb], [ua, wb]], DOWN, mat, meta);
   };
 
+  // ---- columns: split the wall wherever an opening edge, a room boundary or a ceiling kink crosses it
+  const us = new Set([u0, u1, 0, L]);
+  wall.openings.forEach((o) => { us.add(o.offset); us.add(o.offset + o.width); });
+  const addU = (u) => { if (u > u0 + 1e-6 && u < u1 - 1e-6) us.add(u); };
   for (const s of [1, -1]) {
-    const w = (s * t) / 2;
-    const normal = s > 0 ? nN : nN.clone().negate();
-    // breakpoints: ends, openings, room boundaries crossing this side
-    const us = new Set([u0, u1, 0, L]);
-    wall.openings.forEach((o) => { us.add(o.offset); us.add(o.offset + o.width); });
-    const A = P2(0, w);
+    const A = P2(0, (s * t) / 2);
     for (const r of level.rooms) {
       for (let i = 0; i < r.points.length; i++) {
         const q0 = r.points[i], q1 = r.points[(i + 1) % r.points.length];
@@ -122,44 +121,67 @@ function buildWall(B, glass, caps, level, wall, design, stats) {
         const rx = q0[0] - A[0], ry = q0[1] - A[1];
         const u = (-rx * ey + ex * ry) / det;
         const sp = (dx * ry - dy * rx) / det;
-        if (sp >= -1e-6 && sp <= 1 + 1e-6 && u > u0 && u < u1) us.add(u);
+        if (sp >= -1e-6 && sp <= 1 + 1e-6) addU(u);
       }
     }
-    const cols = [...us].filter((u) => u >= u0 - 1e-6 && u <= u1 + 1e-6).sort((a, b) => a - b);
+  }
+  for (const r of level.rooms) {
+    for (const [axis, val] of ceilingKinks(r)) {
+      if (axis === 'x' && Math.abs(dx) > 1e-9) addU((val - ax) / dx);
+      if (axis === 'y' && Math.abs(dy) > 1e-9) addU((val - ay) / dy);
+    }
+  }
+  const cols = [...us].filter((u) => u >= u0 - 1e-6 && u <= u1 + 1e-6).sort((a, b) => a - b);
+  const clampU = (u) => Math.min(Math.max(u, Math.min(1, L / 2)), Math.max(L - 1, L / 2));
+  const sideRoom = (u, s) => { const sp = P2(clampU(u), s * (t / 2 + 1.5)); return roomAt(level, sp[0], sp[1]); };
+  // wall top at u: the higher of the two rooms' ceilings (the wall must reach both); H if no room either side
+  const topWith = (rooms, u) => {
+    let h = -Infinity;
+    rooms.forEach((r, i) => { if (r) { const sp = P2(clampU(u), (i ? -1 : 1) * (t / 2 + 1.5)); h = Math.max(h, ceilingAt(r, sp[0], sp[1])); } });
+    return h === -Infinity ? H : h;
+  };
+  const topAt = (u) => topWith([sideRoom(u, 1), sideRoom(u, -1)], u);
+  const quadV = (ua, ub, b0, b1, t0, t1, w, normal, mat, meta, us_) => {
+    if (t0 - b0 < 0.01 && t1 - b1 < 0.01) return;
+    B.quad([P(ua, b0, w), P(ub, b1, w), P(ub, t1, w), P(ua, t0, w)], [[ua * us_, b0], [ub * us_, b1], [ub * us_, t1], [ua * us_, t0]], normal, mat, meta);
+  };
 
-    for (let i = 0; i < cols.length - 1; i++) {
-      const ua = cols[i], ub = cols[i + 1];
-      if (ub - ua < 0.01) continue;
-      const um = (ua + ub) / 2;
-      const umc = Math.min(Math.max(um, Math.min(1, L / 2)), Math.max(L - 1, L / 2));
-      const sp = P2(umc, s * (t / 2 + 1.5));
-      const room = roomAt(level, sp[0], sp[1]);
-      const op = wall.openings.find((o) => um > o.offset && um < o.offset + o.width);
+  for (let i = 0; i < cols.length - 1; i++) {
+    const ua = cols[i], ub = cols[i + 1];
+    if (ub - ua < 0.01) continue;
+    const um = (ua + ub) / 2;
+    const rooms = [sideRoom(um, 1), sideRoom(um, -1)];
+    const tA = topWith(rooms, ua), tB = topWith(rooms, ub);
+    const op = wall.openings.find((o) => um > o.offset && um < o.offset + o.width);
+    const statW = Math.max(0, Math.min(ub, L) - Math.max(ua, 0));
+    for (const s of [1, -1]) {
+      const w = (s * t) / 2;
+      const normal = s > 0 ? nN : nN.clone().negate();
+      const room = rooms[s > 0 ? 0 : 1];
       const key = sideKey(wall.id, s, room?.id);
       const fin = wallFinish(design, key, room?.id);
       const meta = { kind: 'wall', key, wallId: wall.id, side: s, roomId: room?.id || null, levelId: level.id };
-      const statW = Math.max(0, Math.min(ub, L) - Math.max(ua, 0));
-      const vsegs = op ? [[0, op.sill], [op.head, H]] : [[0, H]];
-      const tileH = fin.tile ? Math.min(H, fin.tile.height ?? 48) : 0;
+      // vertical segments [bottom, topA, topB]
+      const segs = op ? [[0, op.sill, op.sill], [op.head, tA, tB]] : [[0, tA, tB]];
+      const tileH = fin.tile ? (fin.tile.height ?? 48) : 0;
       const paintMat = paintMaterial(fin.paint);
       const tileMat = fin.tile ? surfaceMaterial(fin.tile) : null;
-      for (const [va, vb] of vsegs) {
-        if (vb - va < 0.01) continue;
+      for (const [va, ta, tb] of segs) {
+        if (ta - va < 0.01 && tb - va < 0.01) continue;
         if (tileH > va) {
-          const top = Math.min(vb, tileH);
-          B.quad([P(ua, va, w), P(ub, va, w), P(ub, top, w), P(ua, top, w)], [[ua * s, va], [ub * s, va], [ub * s, top], [ua * s, top]], normal, tileMat, meta);
-          if (room) addStat(stats.tile, JSON.stringify(fin.tile), { finish: fin.tile, surface: 'wall' }, (statW * (top - va)) / 144, room.name);
+          const la = Math.max(va, Math.min(ta, tileH)), lb = Math.max(va, Math.min(tb, tileH));
+          quadV(ua, ub, va, va, la, lb, w, normal, tileMat, meta, s);
+          if (room) addStat(stats.tile, JSON.stringify(fin.tile), { finish: fin.tile, surface: 'wall' }, (statW * ((la + lb) / 2 - va)) / 144, room.name);
         }
-        if (vb > tileH) {
-          const bot = Math.max(va, tileH);
-          B.quad([P(ua, bot, w), P(ub, bot, w), P(ub, vb, w), P(ua, vb, w)], [[ua, bot], [ub, bot], [ub, vb], [ua, vb]], normal, paintMat, meta);
-          if (room) addStat(stats.paint, `${fin.paint.color}|${fin.paint.sheen}|wall`, { color: fin.paint.color, sheen: fin.paint.sheen, surface: 'walls' }, (statW * (vb - bot)) / 144, room.name);
+        const ba = Math.min(Math.max(va, tileH), ta), bb = Math.min(Math.max(va, tileH), tb);
+        if (ta > ba || tb > bb) {
+          quadV(ua, ub, ba, bb, ta, tb, w, normal, paintMat, meta, 1);
+          if (room) addStat(stats.paint, `${fin.paint.color}|${fin.paint.sheen}|wall`, { color: fin.paint.color, sheen: fin.paint.sheen, surface: 'walls' }, (statW * ((ta - ba + tb - bb) / 2)) / 144, room.name);
         }
       }
       // tile cap / bullnose line where tile stops below the ceiling
-      if (room && tileH > 0 && tileH < H - 0.5) {
-        const segs = op ? [[0, op.sill], [op.head, H]] : [[0, H]];
-        if (segs.some(([a, b]) => tileH > a && tileH <= b)) box(ua, ub, tileH - 0.5, tileH + 0.25, w, w + s * 0.375, tileMat, meta, ['w' + (s > 0 ? '+' : '-'), 'v+', 'v-']);
+      if (room && tileH > 0 && tileH < Math.min(tA, tB) - 0.5 && segs.some(([a, b]) => tileH > a && tileH <= b)) {
+        box(ua, ub, tileH - 0.5, tileH + 0.25, w, w + s * 0.375, tileMat, meta, ['w' + (s > 0 ? '+' : '-'), 'v+', 'v-']);
       }
       // baseboard (rooms only, not across door/cased openings, not where tiled)
       if (room && (!op || op.sill > 0) && tileH <= 0) {
@@ -167,12 +189,11 @@ function buildWall(B, glass, caps, level, wall, design, stats) {
         stats.baseboard += statW;
       }
     }
+    // top cap (visible in dollhouse view), following the ceiling slope
+    B.quad([P(ua, tA, -t / 2), P(ub, tB, -t / 2), P(ub, tB, t / 2), P(ua, tA, t / 2)], [[ua, 0], [ub, 0], [ub, t], [ua, t]], UP, capMaterial, { kind: 'wall-top', wallId: wall.id, levelId: level.id });
   }
-
-  // top cap (visible in dollhouse view)
-  box(u0, u1, H - 0.01, H, -t / 2, t / 2, capMaterial, { kind: 'wall-top', wallId: wall.id, levelId: level.id }, ['v+']);
-  if (!connA) box(0, 0.01, 0, H, -t / 2, t / 2, capMaterial, { kind: 'wall-top', wallId: wall.id, levelId: level.id }, ['u-']);
-  if (!connB) box(L - 0.01, L, 0, H, -t / 2, t / 2, capMaterial, { kind: 'wall-top', wallId: wall.id, levelId: level.id }, ['u+']);
+  if (!connA) box(0, 0.01, 0, topAt(0), -t / 2, t / 2, capMaterial, { kind: 'wall-top', wallId: wall.id, levelId: level.id }, ['u-']);
+  if (!connB) box(L - 0.01, L, 0, topAt(L), -t / 2, t / 2, capMaterial, { kind: 'wall-top', wallId: wall.id, levelId: level.id }, ['u+']);
 
   // plan "poche": solid fill drawn where walls are cut (plan view / cutaway), gaps at openings
   let ranges = [[u0, u1]];
@@ -195,6 +216,7 @@ function buildWall(B, glass, caps, level, wall, design, stats) {
       const sp = P2((o0 + o1) / 2, s * (t / 2 + 1.5));
       if (!roomAt(level, sp[0], sp[1])) continue;
       const face = [s > 0 ? 'w+' : 'w-', 'u-', 'u+', 'v+'];
+      const H = Math.min(topAt(o0), topAt(o1));
       box(o0 - cw, o0, o.sill > 0 ? o.sill - 1 : 0, Math.min(H, o.head + cw), w, w2, trim, trimMeta, face);
       box(o1, o1 + cw, o.sill > 0 ? o.sill - 1 : 0, Math.min(H, o.head + cw), w, w2, trim, trimMeta, face);
       if (o.head + 0.5 < H) box(o0, o1, o.head, Math.min(H, o.head + cw), w, w2, trim, trimMeta, [s > 0 ? 'w+' : 'w-', 'v+']);
@@ -217,6 +239,45 @@ function buildWall(B, glass, caps, level, wall, design, stats) {
       box(Math.min(uh, ux), Math.max(uh, ux), 0.5, o.height - 0.25, Math.min(sg * t / 2, sg * (t / 2 + o.width - 1)), Math.max(sg * t / 2, sg * (t / 2 + o.width - 1)), trim, { kind: 'trim', levelId: level.id, door: true });
     }
   }
+}
+
+function clipHalf(pts, axis, val, keepBelow) {
+  const k = axis === 'x' ? 0 : 1;
+  const inside = (p) => (keepBelow ? p[k] <= val + 1e-9 : p[k] >= val - 1e-9);
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const ia = inside(a), ib = inside(b);
+    if (ia) out.push(a);
+    if (ia !== ib) {
+      const tt = (val - a[k]) / (b[k] - a[k]);
+      out.push([a[0] + (b[0] - a[0]) * tt, a[1] + (b[1] - a[1]) * tt]);
+    }
+  }
+  return out;
+}
+
+/** Ceiling surface: flat, or split into planar pieces at slope changes. Returns its (sloped) area in sq in. */
+function addCeiling(B, room, elev, mat, meta) {
+  let pieces = [room.points];
+  for (const [axis, val] of ceilingKinks(room)) {
+    pieces = pieces.flatMap((pc) => [clipHalf(pc, axis, val, true), clipHalf(pc, axis, val, false)]).filter((pc) => pc.length >= 3);
+  }
+  let area = 0;
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  for (const pc of pieces) {
+    const contour = pc.map(([x, z]) => new THREE.Vector2(x, z));
+    if (Math.abs(THREE.ShapeUtils.area(contour)) < 1) continue;
+    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, [])) {
+      const [a, b, c] = [pc[i], pc[j], pc[k]].map(([x, z]) => V(x, elev + ceilingAt(room, x, z), z));
+      const n = e1.subVectors(b, a).clone().cross(e2.subVectors(c, a));
+      area += n.length() / 2;
+      n.normalize();
+      if (n.y > 0) n.negate();
+      B.tri(a, b, c, [a.x, a.z], [b.x, b.z], [c.x, c.z], n, mat, meta);
+    }
+  }
+  return area;
 }
 
 function addPolygon(B, pts, y, up, mat, meta) {
@@ -244,8 +305,8 @@ export function buildHouse(house, design) {
       addPolygon(floors, room.points, level.elevation, true, surfaceMaterial(ff), { kind: 'floor', roomId: room.id, levelId: level.id });
       addStat(stats.floor, JSON.stringify(ff), { finish: ff }, room.area / 144, room.name);
       const cf = ceilingFinish(design, room.id);
-      addPolygon(ceilings, room.points, level.elevation + room.ceiling, false, paintMaterial(cf.paint), { kind: 'ceiling', roomId: room.id, levelId: level.id });
-      addStat(stats.paint, `${cf.paint.color}|${cf.paint.sheen}|ceiling`, { color: cf.paint.color, sheen: cf.paint.sheen, surface: 'ceilings' }, room.area / 144, room.name);
+      const ceilArea = addCeiling(ceilings, room, level.elevation, paintMaterial(cf.paint), { kind: 'ceiling', roomId: room.id, levelId: level.id });
+      addStat(stats.paint, `${cf.paint.color}|${cf.paint.sheen}|ceiling`, { color: cf.paint.color, sheen: cf.paint.sheen, surface: 'ceilings' }, ceilArea / 144, room.name);
     }
     const wallMeshes = walls.build();
     const floorMeshes = floors.build({ cast: false });

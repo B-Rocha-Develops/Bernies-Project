@@ -76,8 +76,15 @@ export function normalizeHouse(raw) {
       const id = uniq(r.id || `${lid}-r${ri + 1}`, `${lid}.rooms[${ri}]`);
       const points = wrap(`room "${id}".points`, () => (r.points || []).map((p, i) => pt(p, `point ${i + 1}`)), []);
       if (points.length < 3) errors.push(`room "${id}": needs at least 3 points`);
-      const ceiling = wrap(`room "${id}".ceiling`, () => len(r.ceiling, height), height);
-      return { id, name: r.name || id, points, ceiling, level: lid, area: polygonArea(points) };
+      let ceiling = height, slope = null;
+      if (r.ceiling && typeof r.ceiling === 'object') {
+        // sloped ceiling: { type: 'shed', low, high, lowSide } or { type: 'gable', low, high, ridge: 'ns'|'ew', flat }
+        slope = wrap(`room "${id}".ceiling`, () => normalizeSlope(r.ceiling), null);
+        if (slope) ceiling = slope.high;
+      } else ceiling = wrap(`room "${id}".ceiling`, () => len(r.ceiling, height), height);
+      const room = { id, name: r.name || id, points, ceiling, slope, level: lid, area: polygonArea(points) };
+      if (slope) slope.bounds = slopeBounds(points);
+      return room;
     });
 
     return { id: lid, name: L.name || lid, elevation, height, walls, rooms };
@@ -145,4 +152,57 @@ export function levelBounds(level) {
   level.rooms.forEach((r) => r.points.forEach(add));
   if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 120, maxY: 120 };
   return { minX, minY, maxX, maxY };
+}
+
+// ---------------- sloped ceilings ----------------
+// Heights are measured at the wall faces (~3" inside the centerline outline).
+const FACE = 3;
+
+function normalizeSlope(c) {
+  const type = c.type;
+  if (type !== 'shed' && type !== 'gable') throw new Error('ceiling.type must be "shed" or "gable"');
+  const low = len(c.low), high = len(c.high);
+  if (!(high > low)) throw new Error('ceiling.high must be greater than ceiling.low');
+  if (type === 'shed') {
+    const lowSide = c.lowSide || 'north';
+    if (!['north', 'south', 'east', 'west'].includes(lowSide)) throw new Error('ceiling.lowSide must be north, south, east or west');
+    return { type, low, high, lowSide };
+  }
+  const ridge = c.ridge === 'ew' ? 'ew' : 'ns';
+  return { type, low, high, ridge, flat: len(c.flat, 0) };
+}
+
+function slopeBounds(points) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of points) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
+  return { minX: minX + FACE, minY: minY + FACE, maxX: maxX - FACE, maxY: maxY - FACE };
+}
+
+/** Ceiling height (above the level's floor) of a room at plan point (x, y). */
+export function ceilingAt(room, x, y) {
+  const sl = room.slope;
+  if (!sl) return room.ceiling;
+  const b = sl.bounds;
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  if (sl.type === 'shed') {
+    const t = { north: (y - b.minY) / (b.maxY - b.minY), south: (b.maxY - y) / (b.maxY - b.minY),
+      west: (x - b.minX) / (b.maxX - b.minX), east: (b.maxX - x) / (b.maxX - b.minX) }[sl.lowSide];
+    return sl.low + (sl.high - sl.low) * clamp(t);
+  }
+  const ns = sl.ridge === 'ns'; // ridge runs north-south: slopes fall toward the east & west walls
+  const lo = ns ? b.minX : b.minY, hi = ns ? b.maxX : b.maxY, v = ns ? x : y;
+  const run = Math.max(1, (hi - lo) / 2 - sl.flat / 2);
+  const d = Math.min(v - lo, hi - v);
+  return sl.low + (sl.high - sl.low) * clamp(d / run);
+}
+
+/** Lines (axis, value) where a room's ceiling changes slope — geometry is split there. */
+export function ceilingKinks(room) {
+  const sl = room.slope;
+  if (!sl || sl.type !== 'gable') return [];
+  const b = sl.bounds, ns = sl.ridge === 'ns';
+  const lo = ns ? b.minX : b.minY, hi = ns ? b.maxX : b.maxY;
+  const run = Math.max(1, (hi - lo) / 2 - sl.flat / 2);
+  const axis = ns ? 'x' : 'y';
+  return [[axis, lo], [axis, lo + run], [axis, hi - run], [axis, hi]];
 }

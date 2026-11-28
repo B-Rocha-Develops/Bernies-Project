@@ -6,7 +6,7 @@ import { newDesign, clone } from './design.js';
 import { DEFAULT_LIGHTING } from './lighting.js';
 import { catalogItem } from './furniture.js';
 
-const KEY = 'house-designer.project.v2'; // v2: real house replaces the sample
+const KEY = 'house-designer.project.v5'; // v3: all three floors
 
 export function sampleProject() {
   const d = newDesign('As listed');

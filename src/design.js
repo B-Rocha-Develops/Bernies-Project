@@ -34,6 +34,11 @@ export const FLOOR_PRESETS = [
   { name: 'Porcelain 12×24 offset', type: 'tile', pattern: 'offset', offset: 0.333, tileW: 24, tileH: 12, grout: 0.125, groutColor: '#b4afa6', colors: ['#d6d0c4'], finish: 'matte' },
   { name: 'Terracotta 12×12', type: 'tile', pattern: 'grid', tileW: 12, tileH: 12, grout: 0.375, groutColor: '#b9ad9a', colors: ['#b56a48', '#a85f40', '#c07552'], variation: 0.4, finish: 'matte' },
   { name: 'Marble herringbone 3×12', type: 'tile', pattern: 'herringbone', tileW: 3, tileH: 12, grout: 0.0625, groutColor: '#d9d9d6', colors: ['#ecebe7', '#e2e1dc', '#f3f2ee'] },
+  { name: 'Gray weathered LVP', type: 'hardwood', color: '#9d978f', plankWidth: 7, minLength: 36, maxLength: 60, variation: 0.9, rotation: 90, finish: 'matte' },
+  { name: 'Charcoal speckled carpet', type: 'carpet', color: '#56585c', colors: ['#56585c', '#7c7e81', '#3a3b3e', '#9b9b9b'] },
+  { name: 'Cement-look patterned 8"', type: 'tile', pattern: 'grid', tileW: 8, tileH: 8, grout: 0.0625, groutColor: '#cfcfcc', colors: ['#d7d9d9'], surface: 'encaustic', ink: '#8b959b', variation: 0.3, finish: 'matte' },
+  { name: 'Black & white encaustic', type: 'tile', pattern: 'grid', tileW: 8, tileH: 8, grout: 0.0625, groutColor: '#dcdcd8', colors: ['#efeee9'], surface: 'encaustic', ink: '#2b2b2b', variation: 0.2, finish: 'matte' },
+  { name: 'Carrara marble 12×24', type: 'tile', pattern: 'offset', offset: 0.5, tileW: 24, tileH: 12, grout: 0.0625, groutColor: '#d9d9d6', colors: ['#eeeeeb', '#e7e7e4'], surface: 'marble', veins: ['#9ea3a8', '#c9ccd0', '#7d8389'], variation: 0.2 },
   { name: 'Carpet – oatmeal', type: 'carpet', color: '#c2b6a2' },
   { name: 'Carpet – slate', type: 'carpet', color: '#6f737a' },
   { name: 'Sealed concrete', type: 'concrete', color: '#9a9893' },
@@ -48,6 +53,9 @@ export const WALL_TILE_PRESETS = [
   { name: 'Zellige-style 4×4', type: 'tile', pattern: 'grid', tileW: 4, tileH: 4, grout: 0.0625, groutColor: '#e6e2d8', colors: ['#f1ede2', '#e8e1d0', '#f6f3ea'], variation: 0.8 },
   { name: 'Large format 12×24', type: 'tile', pattern: 'offset', offset: 0.5, tileW: 24, tileH: 12, grout: 0.125, groutColor: '#c9c5bd', colors: ['#dcd8cf'], finish: 'matte' },
   { name: 'Herringbone 2×8 blue', type: 'tile', pattern: 'herringbone', tileW: 2, tileH: 8, grout: 0.0625, groutColor: '#e0e0e0', colors: ['#3e5a74', '#47647e', '#36516a'] },
+  { name: 'Hex mosaic 1" (rings)', type: 'tile', pattern: 'hex', tileW: 1, grout: 0.0625, groutColor: '#d8d8d5', colors: ['#efefec', '#8f979c'], rings: true },
+  { name: 'Blue onyx 24×48', type: 'tile', pattern: 'offset', offset: 0.5, tileW: 48, tileH: 24, grout: 0.0625, groutColor: '#93a3aa', colors: ['#8ea3ad', '#9bb0b9', '#86a0ac'], surface: 'marble', veins: ['#a9693d', '#efe6d4', '#5c707b', '#c08a55'], variation: 0.4 },
+  { name: 'White wave 12×24', type: 'tile', pattern: 'offset', offset: 0.5, tileW: 24, tileH: 12, grout: 0.0625, groutColor: '#e6e6e3', colors: ['#f3f2ee'], surface: 'wave', variation: 0.1 },
   { name: 'Chicago common brick', type: 'tile', pattern: 'offset', offset: 0.5, tileW: 7.625, tileH: 2.25, grout: 0.375, groutColor: '#b8b0a3', colors: ['#9c5b43', '#8e5038', '#a86749', '#7d4732'], variation: 0.6, finish: 'matte' },
 ];
 
@@ -56,7 +64,7 @@ export const DEFAULTS = {
   ceiling: { paint: { color: '#f7f7f4', sheen: 'flat' } },
   floor: { ...FLOOR_PRESETS[0] },
   trim: { color: '#f5f4ef', sheen: 'semi-gloss' },
-  exterior: { paint: { color: '#9c5b43', sheen: 'flat' }, tile: { ...WALL_TILE_PRESETS[6], height: 9999 } },
+  exterior: { paint: { color: '#9c5b43', sheen: 'flat' }, tile: { ...WALL_TILE_PRESETS.find((t) => t.name === 'Chicago common brick'), height: 9999 } },
 };
 
 export function newDesign(name = 'Design 1') {
